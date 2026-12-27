@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GUTTER: Cosmic Lanes</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="description" content="Rude cosmic bowling in your browser. 25 alleys, 48 balls, 10 announcers who hate you, and a world tournament.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="GUTTER: Cosmic Lanes">
+<meta property="og:description" content="Rude cosmic bowling in your browser. 25 alleys, 48 balls, 10 announcers who hate you. Click to play.">
+<meta property="og:image" content="https://goodgains-dev.github.io/gutter/preview.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:url" content="https://goodgains-dev.github.io/gutter/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1a0e48">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1a0e48;color:#fff;overflow:hidden;font:700 18px/1.4 "Trebuchet MS",Verdana,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0;touch-action:none}
+#load,#turn{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;text-align:center;background:radial-gradient(circle at 50% 38%,#4a2a9c,#1a0e48 70%)}
+#load img{width:min(620px,84vw);max-height:56vh;object-fit:contain}
+#bar{width:min(420px,76vw);height:26px;padding:5px;border-radius:13px;background:#0d0628;border:3px solid #4df0e0}
+#fill{height:100%;width:0;border-radius:6px;background:#ffd23a}
+#turn{display:none;z-index:2}#turn b{font-size:28px;color:#ffd23a}
+#say.bad{max-width:34em;color:#ffb3b3}
+@media (orientation:portrait) and (pointer:coarse){#turn{display:flex}}
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="-1"></canvas>
+<div id="load"><img src="logo.png" alt="Gutter: Cosmic Lanes"><div id="bar"><div id="fill"></div></div><div id="say">Loading the lanes...</div></div>
+<div id="turn"><b>Turn your phone sideways</b><span>A bowling lane needs the room.</span></div>
+<script>
+{
+  const $ = id => document.getElementById(id), say = (t, bad) => { $('say').textContent = t; $('say').className = bad ? 'bad' : ''; if (bad) $('bar').style.display = 'none'; };
+  const phone = matchMedia('(pointer:coarse)').matches, sharp = () => Math.min(devicePixelRatio || 1, phone ? 1.5 : 2);
+  // never draw more than about a full HD picture
+  let k = 1, game = null; const ratio = () => { const most = phone ? 1.0e6 : 2.3e6, area = innerWidth * innerHeight; return Math.max(.4, Math.min(sharp(), Math.sqrt(most / area)) * k); };
+  const fit = () => { if (game) game.Module.devicePixelRatio = ratio(); }; addEventListener('resize', fit);
+  window.gutterSharpness = v => { k = v; fit(); };
+  // the announcers: every line is a small file, fetched when it is said and kept for the next time
+  window.gutterVoice = (() => {
+    let ctx = null, gain = null, now = null, turn = 0, quiet = false, held = false; const kept = {};
+    const wake = () => { if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ctx = new C(); gain = ctx.createGain(); gain.connect(ctx.destination); } if (ctx.state !== 'running' && !held && !document.hidden) ctx.resume().catch(() => {}); };
+    for (const e of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(e, wake, true);
+    document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else wake(); });
+    const get = n => kept[n] || (kept[n] = fetch('Voice/' + n + '.mp3').then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))).catch(e => { delete kept[n]; throw e; }));
+    const hush = () => { turn++; if (now && now.stop) { now.onended = null; try { now.stop(); } catch (e) {} } now = null; };
+    return {
+      hush, talking: () => now !== null, mute: on => { quiet = !!on; if (gain) gain.gain.value = quiet ? 0 : 1; }, hold: on => { held = !!on; if (ctx) { if (held) ctx.suspend(); else wake(); } },
+      say: (n, v) => {
+        hush(); if (quiet || !ctx || ctx.state !== 'running') return; const mine = turn, asked = performance.now(); now = {};
+        get(n).then(b => { if (mine !== turn) return; if (performance.now() - asked > 2500) { now = null; return; } const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = v; s.connect(g); g.connect(gain); s.onended = () => { if (now === s) now = null; }; now = s; s.start(); window.gutterSaid = (window.gutterSaid || []).concat(n); }).catch(() => { if (mine === turn) now = null; });
+      }
+    };
+  })();
+  document.addEventListener('contextmenu', e => e.preventDefault());
+  const probe = document.createElement('canvas').getContext('webgl2');
+  if (!probe) say('This browser cannot show the game. Please open the link in an up to date Chrome, Edge, Firefox or Safari.', true);
+  else {
+    const s = document.createElement('script'); s.src = 'Build/Web.loader.js?v=1203';
+    s.onerror = () => say('The game did not load. Check your internet and reload the page.', true);
+    s.onload = () => createUnityInstance($('game'), {
+      dataUrl: 'Build/Web.data.unityweb?v=1203', frameworkUrl: 'Build/Web.framework.js.unityweb?v=1203', codeUrl: 'Build/Web.wasm.unityweb?v=1203',
+      streamingAssetsUrl: 'StreamingAssets', companyName: "Codename Nika", productName: "Gutter", productVersion: "1.2",
+      devicePixelRatio: ratio(), showBanner: (m, type) => { if (type === 'error') say('Something broke: ' + m, true); }
+    }, p => { $('fill').style.width = Math.round(p * 100) + '%'; if (p >= .9) say('Polishing balls...'); }).then(g => { game = g; $('load').remove(); $('game').focus(); })
+      .catch(e => say('The game could not start on this device. ' + (e && e.message || e), true));
+    document.body.appendChild(s);
+  }
+}
+</script>
+</body>
+</html>
